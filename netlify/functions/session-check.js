@@ -169,6 +169,8 @@ exports.handler = async () => {
   try {
     const ml = await require('./lib/modlog').processModlog(process.env.GUILD_ID);
     if (ml) results.push({ modlog: ml });
+    const mm = await require('./lib/modlog').processMessageLog(process.env.GUILD_ID, 7000);
+    if (mm) results.push({ nachrichten: mm });
   } catch (err) {
     results.push({ modlog: 'Fehler: ' + err.message });
   }

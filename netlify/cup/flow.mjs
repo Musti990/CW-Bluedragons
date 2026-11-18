@@ -161,7 +161,7 @@ export async function refreshSignup(t) {
   if (id && id !== t.msgs.panel) await mutate(tKey(t.channelId), (x) => { x.msgs.panel = id; });
 }
 
-/** Zeiten aus dem Anpfiff: Anmeldeschluss/Auslosung 60 Min. vorher, Check-in-Ende 5 Min. vorher */
+/** Zeiten aus dem Anpfiff (Minuten vorher – einstellbar unter ⏰ Zeiten) */
 // Ablauf: Anmeldeschluss 10 Min. vor Start → Check-in im Anmelde-Post bis 5 Min. vorher → Auslosung 2 Min. vorher → Anpfiff
 export const CLOSE_BEFORE_MIN = 10, CHECKIN_END_BEFORE_MIN = 5, DRAW_BEFORE_MIN = 2;
 export const timesFromKickoff = (kickoff, m = {}) => {
@@ -188,7 +188,7 @@ export async function runSchedule(now = Date.now()) {
   }, { initial: {} });
   if (!claimed) return;
   const kickoff = viennaAt(v.y, v.mo, v.d, e.kickoff);
-  if (kickoff - 60 * 60000 < now + 2 * 60000) return; // Anmeldeschluss schon vorbei
+  if (kickoff - ((await getConfig()).cupTimes?.close ?? CLOSE_BEFORE_MIN) * 60000 < now + 60000) return; // Anmeldeschluss schon vorbei
   await launchTournament({ channelId: e.channelId, name: `${e.name} · ${DAYS[v.weekday - 1]}, ${shortDate(v.mo, v.d)}`, day: DAYS[v.weekday - 1], date: shortDate(v.mo, v.d), times: timesFromKickoff(kickoff) }, { replace: true });
 }
 
@@ -717,7 +717,7 @@ export async function setupWeek({ startY, startMo, startD, kickoff, post, name }
     const ko = viennaAt(x.y, x.mo, x.d, kickoff);
     const label = `${DAYS[x.wd - 1]}, ${shortDate(x.mo, x.d)}`;
     try {
-      if (ko - 60 * 60000 < Date.now() + 2 * 60000) throw new Error("Anmeldeschluss schon vorbei");
+      if (ko - ((await getConfig()).cupTimes?.close ?? CLOSE_BEFORE_MIN) * 60000 < Date.now() + 60000) throw new Error("Anmeldeschluss schon vorbei");
       await launchTournament({ channelId: x.ch, name: `${name} · ${label}`, day: DAYS[x.wd - 1], date: shortDate(x.mo, x.d), times: timesFromKickoff(ko) }, { replace: true });
       out.push(`✅ **${label}** – Liste in <#${x.ch}> gepostet`);
     } catch (e) { out.push(`⚠️ **${label}** – ${e.message}`); }

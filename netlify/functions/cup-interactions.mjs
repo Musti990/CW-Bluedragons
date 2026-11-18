@@ -420,7 +420,13 @@ async function manualCup(i, context) {
   const o = opts(i.data.options);
   const kickoff = parseVienna(o.anpfiff);
   if (!kickoff) return eph("Anpfiff bitte so angeben: `31.10.2026 20:00`");
-  if (kickoff - 60 * 60000 < Date.now() + 2 * 60000) return eph("Der Anmeldeschluss (60 Min. vor Anpfiff) muss in der Zukunft liegen.");
+  // Eingestellte Zeiten (⏰ Zeiten im Admin-Panel) statt fest 60 Minuten
+  const ct = (await getConfig()).cupTimes || { close: F.CLOSE_BEFORE_MIN };
+  if (kickoff - ct.close * 60000 < Date.now() + 60000) {
+    const latest = new Date(Date.now() + (ct.close + 2) * 60000);
+    const hm = new Intl.DateTimeFormat("de-AT", { timeZone: "Europe/Vienna", hour: "2-digit", minute: "2-digit" }).format(latest);
+    return eph(`Der Anmeldeschluss (**${ct.close} Min.** vor Anpfiff) muss in der Zukunft liegen.\nAnpfiff also frühestens um **${hm} Uhr** – oder unter **⏰ Zeiten** den Anmeldeschluss kürzer stellen.`);
+  }
   return background(i, context, async () => {
     let t = await F.launchTournament({ channelId: i.channel_id, name: o.name.trim(), times: F.timesFromKickoff(kickoff) });
     if (["auto", "gruppen", "liga"].includes(o.modus)) { t = (await mutate(tKey(i.channel_id), (x) => { x.mode = o.modus; })).value; await F.refreshSignup(t); }

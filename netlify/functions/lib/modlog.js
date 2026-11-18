@@ -130,4 +130,68 @@ async function processModlog(guildId) {
   return fresh.length ? `${fresh.length} Einträge gepostet` : null;
 }
 
-module.exports = { processModlog, setupModlog, logClick, CHANNEL_NAME };
+
+// ---------- Gelöschte & bearbeitete Nachrichten (auch wenn jemand SEINE EIGENE Nachricht löscht) ----------
+// Netlify-Bots bekommen keine Live-Ereignisse. Deshalb merkt sich der Bot alle 2 Minuten die letzten Nachrichten
+// jedes Kanals und vergleicht: fehlt eine → gelöscht, Text anders → bearbeitet. Mit dem Audit-Log sieht man, ob ein Mod
+// gelöscht hat – steht dort nichts, hat der Autor sie selbst gelöscht. (Braucht den „Message Content Intent“.)
+const SNAP_LIMIT = 50;
+const big = (x) => BigInt(x);
+async function processMessageLog(guildId, budgetMs = 8000) {
+  const ch = await findChannel(guildId);
+  if (!ch) return null;
+  const s = store();
+  const prev = (await s.get('snap', { type: 'json' })) || {};
+  const r = await fetch(`${API}/guilds/${guildId}/channels`, { headers: auth() });
+  if (!r.ok) return null;
+  const chans = (await r.json()).filter((c) => [0, 5].includes(c.type) && c.id !== ch && !norm(c.name).includes('botlog') && !norm(c.name).includes('modlog'));
+  const deadline = Date.now() + budgetMs;
+  const next = {}, deleted = [], edited = [];
+  for (let i = 0; i < chans.length && Date.now() < deadline; i += 6) {
+    await Promise.all(chans.slice(i, i + 6).map(async (c) => {
+      const res = await fetch(`${API}/channels/${c.id}/messages?limit=${SNAP_LIMIT}`, { headers: auth() });
+      if (!res.ok) { if (prev[c.id]) next[c.id] = prev[c.id]; return; }
+      const msgs = (await res.json()).filter((m) => !m.author?.bot && [0, 19].includes(m.type));
+      const now = {};
+      for (const m of msgs) now[m.id] = { a: m.author.id, n: m.author.global_name || m.author.username, c: String(m.content || '').slice(0, 900), f: (m.attachments || []).length, e: m.edited_timestamp || null };
+      next[c.id] = now;
+      const old = prev[c.id];
+      if (!old) return; // erster Durchlauf für diesen Kanal: nur merken
+      const ids = Object.keys(now);
+      const oldest = ids.length >= SNAP_LIMIT ? ids.reduce((a, b) => (big(a) < big(b) ? a : b)) : null;
+      for (const [id, m] of Object.entries(old)) {
+        if (now[id]) { if (now[id].e && now[id].e !== m.e && now[id].c !== m.c) edited.push({ ch: c.id, id, m, after: now[id].c }); continue; }
+        if (oldest && big(id) < big(oldest)) continue; // nur aus dem Fenster gerutscht, nicht gelöscht
+        deleted.push({ ch: c.id, id, m });
+      }
+    }));
+  }
+  for (const [k, v] of Object.entries(prev)) if (!next[k] && chans.some((c) => c.id === k)) next[k] = v; // Zeit reichte nicht: alten Stand behalten
+  await s.setJSON('snap', next);
+  if (!deleted.length && !edited.length) return null;
+
+  // Wer hat gelöscht? Audit-Log der letzten Minuten (Typ 72 = Nachricht gelöscht durch jemand anderen)
+  let audit = [];
+  try { const a = await fetch(`${API}/guilds/${guildId}/audit-logs?limit=50`, { headers: auth() }); if (a.ok) audit = (await a.json()).audit_log_entries || []; } catch { /* ohne */ }
+  const since = Date.now() - 6 * 60000;
+  const recent = (e) => Number((big(e.id) >> 22n) + 1420070400000n) >= since;
+  // 72 = einzelne Nachricht von jemand anderem gelöscht · 73 = mehrere auf einmal (z. B. Kanäle säubern)
+  const byMod = (d) => audit.find((e) => recent(e) && ((e.action_type === 72 && e.target_id === d.m.a && e.options?.channel_id === d.ch) || (e.action_type === 73 && e.target_id === d.ch)));
+  const quote = (t) => (t ? t.split('\n').map((l) => `> ${l}`).join('\n').slice(0, 1000) : '> *(kein Text)*');
+  const embeds = [
+    ...deleted.map((d) => { const mod = byMod(d); return {
+      color: 0xda373c, title: '🗑️ Nachricht gelöscht',
+      description: [`👤 **Autor:** <@${d.m.a}> (${d.m.n})`, `📁 **Kanal:** <#${d.ch}>`, `🛡️ **Gelöscht von:** ${mod ? `<@${mod.user_id}> (Mod)` : `<@${d.m.a}> **selbst**`}`, d.m.f ? `📎 ${d.m.f} Anhang/Anhänge` : '', '', quote(d.m.c)].filter((x) => x !== '').join('\n'),
+      footer: { text: mod ? 'Laut Audit-Log' : 'Kein Audit-Log-Eintrag → vom Autor selbst gelöscht' }, timestamp: new Date().toISOString(),
+    }; }),
+    ...edited.map((e) => ({
+      color: 0xf2c14e, title: '✏️ Nachricht bearbeitet',
+      description: [`👤 **Autor:** <@${e.m.a}> (${e.m.n})`, `📁 **Kanal:** <#${e.ch}> · [zur Nachricht](https://discord.com/channels/${guildId}/${e.ch}/${e.id})`, '', '**Vorher:**', quote(e.m.c), '**Nachher:**', quote(e.after)].join('\n').slice(0, 4000),
+      timestamp: new Date().toISOString(),
+    })),
+  ];
+  for (let i = 0; i < embeds.length; i += 10) await fetch(`${API}/channels/${ch}/messages`, { method: 'POST', headers: auth(), body: JSON.stringify({ embeds: embeds.slice(i, i + 10), allowed_mentions: { parse: [] } }) });
+  return `${deleted.length} gelöscht, ${edited.length} bearbeitet`;
+}
+
+module.exports = { processModlog, processMessageLog, setupModlog, logClick, CHANNEL_NAME };
