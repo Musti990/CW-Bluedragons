@@ -58,4 +58,4 @@ Advanced DNS → **A Record** → Host `NAME` → Value `109.199.108.50`
 ## Gut zu wissen
 - Daten: `/data/blobs/<speicher>/<eintrag>`
 - Gesundheits-Check: `https://NAME.botifystore.eu/healthz` → `ok`
-- Zeitpläne laufen im Server (UTC), wie bei Netlify.
+- Zeitpläne laufen im Server (UTC), wie bei Netlify – aber erst, wenn die Interactions Endpoint URL auf diesen Server zeigt (Schutz vor doppelten Posts). Immer laufen lassen: `SCHEDULES_ALWAYS=1`.

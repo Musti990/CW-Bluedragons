@@ -217,9 +217,37 @@ async function runScheduled(name, at) {
     running.delete(name);
   }
 }
-function tick() {
+// Sicherung gegen doppelte Posts: Zeitpläne laufen nur, wenn Discord wirklich hierher schickt
+// (Interactions Endpoint URL im Developer Portal zeigt auf SITE_URL). Abschalten: SCHEDULES_ALWAYS=1
+let active = null;
+let checkedAt = 0;
+async function schedulesActive() {
+  if (process.env.SCHEDULES_ALWAYS === "1") return true;
+  const token = process.env.DISCORD_TOKEN?.trim();
+  if (!token) return false;
+  if (Date.now() - checkedAt < 5 * 60_000 && active !== null) return active;
+  try {
+    const r = await fetch("https://discord.com/api/v10/applications/@me", { headers: { authorization: `Bot ${token}` }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`Status ${r.status}`);
+    const app = await r.json();
+    const endpoint = app.interactions_endpoint_url || "";
+    const now = Boolean(endpoint) && new URL(endpoint).host === new URL(process.env.URL).host;
+    if (now !== active) {
+      console.log(now ? "✔ Discord schickt an diesen Server – Zeitpläne laufen" : `⏸  Zeitpläne pausiert: Discord schickt noch an ${endpoint ? new URL(endpoint).host : "(keine Adresse)"}`);
+    }
+    active = now;
+    checkedAt = Date.now();
+  } catch (e) {
+    console.warn("[zeitplan] Discord-Prüfung fehlgeschlagen:", e.message);
+    if (active === null) return false;
+  }
+  return active;
+}
+
+async function tick() {
   const now = new Date();
   now.setUTCSeconds(0, 0);
+  if (!(await schedulesActive())) return;
   for (const [name, expr] of schedules) if (cronMatches(expr, now)) void runScheduled(name, now);
 }
 
@@ -227,9 +255,10 @@ if (process.env.NO_LISTEN !== "1") {
   server.listen(PORT, () => {
     console.log(`✔ Bot-Server läuft auf Port ${PORT} – öffentliche Adresse: ${process.env.URL}`);
     // zur vollen Minute starten, dann jede Minute
+    void schedulesActive();
     setTimeout(() => {
-      tick();
-      setInterval(tick, 60_000);
+      void tick();
+      setInterval(() => void tick(), 60_000);
     }, 60_000 - (Date.now() % 60_000) + 500);
   });
 }
