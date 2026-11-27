@@ -1,0 +1,12 @@
+{
+  "name": "@netlify/blobs",
+  "version": "99.0.0-contabo",
+  "description": "Lokaler Ersatz für Netlify Blobs (Dateien in BLOBS_DIR)",
+  "main": "./index.cjs",
+  "exports": {
+    ".": {
+      "import": "./index.mjs",
+      "require": "./index.cjs"
+    }
+  }
+}
