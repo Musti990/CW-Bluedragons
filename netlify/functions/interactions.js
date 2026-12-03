@@ -1197,6 +1197,7 @@ async function handleLineupModal(interaction) {
 
 
 // ---------- Tester-Ticket: Annehmen / Ablehnen / Schließen (nur Admins) ----------
+const TICKET_BUSY = new Set(); // Tickets, die gerade bearbeitet werden (gegen Doppelklick)
 async function handleTicketButton(interaction) {
   const [, action, applicantId] = interaction.data.custom_id.split(':');
   const eph = (content) => json(200, { type: 4, data: { content, flags: 64 } });
@@ -1226,50 +1227,68 @@ async function handleTicketButton(interaction) {
     { type: 1, components: [{ type: 2, style: 2, label: 'Ticket schließen', emoji: { name: '🔒' }, custom_id: `ticket:close:${applicantId}` }] },
   ];
 
-  await require('./lib/audit').audit(`🎫 Ticket von <@${applicantId}>: **${({ accept: 'angenommen', reject: 'abgelehnt', close: 'geschlossen' })[action] || action}** von <@${interaction.member?.user?.id}>`, guildId);
-  if (action === 'reject') {
-    const dmOk = await require('./lib/ticket-core').sendRejectDm(applicantId).catch(() => false);
-    embed.color = 0xda373c;
-    embed.fields = [{ name: 'Status', value: `❌ Abgelehnt von **${adminName}**\n${dmOk ? '📩 Direktnachricht wurde zugestellt.' : '⚠️ Direktnachricht nicht möglich (Spieler hat DMs geschlossen).'}` }];
-    return json(200, { type: 7, data: { content: `<@${applicantId}>`, embeds: [embed], components: closeRow } });
-  }
-
-  // accept: Tester-Rolle geben + Nickname-Zusatz
-  const rolesRes = await fetch(`https://discord.com/api/v10/guilds/${guildId}/roles`, { headers: authHeader });
-  const roles = rolesRes.ok ? await rolesRes.json() : [];
-  const role = findTesterRole(roles);
-  if (!role) return eph('⚠️ Es gibt keine Rolle **Dragons Tester** auf dem Server.');
-  const put = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}/roles/${role.id}`, { method: 'PUT', headers: authHeader });
-  if (!put.ok) return eph('⚠️ Rolle konnte nicht vergeben werden. Die Bot-Rolle muss über **Dragons Tester** stehen.');
-  // Willkommens-DM an den neuen Tester (Name ohne „| …“)
-  let dmName = '';
-  try { const mr = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}`, { headers: authHeader }); if (mr.ok) { const mm = await mr.json(); dmName = String(mm.nick || mm.user?.global_name || mm.user?.username || '').split('|')[0].trim(); } } catch { /* ohne Namen */ }
-  const acceptDmOk = await require('./lib/ticket-core').sendAcceptDm(applicantId, guildId, dmName).catch(() => false);
-  const bdInfo = `\n${acceptDmOk ? '📩 Willkommens-Nachricht wurde zugestellt.' : '⚠️ Willkommens-Nachricht nicht möglich (DMs geschlossen).'}`;
-
-  const memberRes = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}`, { headers: authHeader });
-  if (memberRes.ok) {
-    const m = await memberRes.json();
-    // Aushilfe wird beim Annehmen als Tester entfernt
-    const normA = (n) => String(n || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const aushilfe = roles.find((r) => !r.managed && normA(r.name) === 'aushilfe');
-    let held = new Set(m.roles || []);
-    if (aushilfe && held.has(aushilfe.id)) {
-      const del = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}/roles/${aushilfe.id}`, { method: 'DELETE', headers: { ...authHeader, 'X-Audit-Log-Reason': encodeURIComponent('Als Tester angenommen') } });
-      if (del.ok) held.delete(aushilfe.id);
+  // Discord gibt nur 3 Sekunden Zeit. Annehmen braucht viele Schritte (Rolle, DM, Name) → sofort „ok“ antworten,
+  // im Hintergrund erledigen und danach die Ticket-Nachricht bearbeiten. Doppelklick wird abgefangen.
+  const busyKey = `${guildId}:${applicantId}`;
+  if (TICKET_BUSY.has(busyKey)) return eph('⏳ Das Ticket wird gerade schon bearbeitet – kurz warten.');
+  TICKET_BUSY.add(busyKey);
+  const hook = `https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}`;
+  const fail = (content) => ({ error: content });
+  const work = async () => {
+    await require('./lib/audit').audit(`🎫 Ticket von <@${applicantId}>: **${({ accept: 'angenommen', reject: 'abgelehnt', close: 'geschlossen' })[action] || action}** von <@${interaction.member?.user?.id}>`, guildId);
+    if (action === 'reject') {
+      const dmOk = await require('./lib/ticket-core').sendRejectDm(applicantId).catch(() => false);
+      embed.color = 0xda373c;
+      embed.fields = [{ name: 'Status', value: `❌ Abgelehnt von **${adminName}**\n${dmOk ? '📩 Direktnachricht wurde zugestellt.' : '⚠️ Direktnachricht nicht möglich (Spieler hat DMs geschlossen).'}` }];
+      return { data: { content: `<@${applicantId}>`, embeds: [embed], components: closeRow } };
     }
-    held.add(role.id);
-    const heldNames = new Set(roles.filter((r) => held.has(r.id)).map((r) => r.name));
-    // Name: Tester hat Vorrang → „Name | Tester“
-    const winner = TESTER_ROLE;
-    const parsed = parseNick(m.nick || m.user?.global_name || m.user?.username);
-    parsed.tag = winner ? winner.tag : null;
-    await setNick(guildId, applicantId, buildNick(parsed));
-  }
 
-  embed.color = 0x248046;
-  embed.fields = [{ name: 'Status', value: `✅ Angenommen von **${adminName}** – <@${applicantId}> ist jetzt Tester! 🧪${bdInfo}` }];
-  return json(200, { type: 7, data: { content: `<@${applicantId}>`, embeds: [embed], components: closeRow } });
+    // accept: Tester-Rolle geben + Nickname-Zusatz
+    const rolesRes = await fetch(`https://discord.com/api/v10/guilds/${guildId}/roles`, { headers: authHeader });
+    const roles = rolesRes.ok ? await rolesRes.json() : [];
+    const role = findTesterRole(roles);
+    if (!role) return fail('⚠️ Es gibt keine Rolle **Dragons Tester** auf dem Server.');
+    const put = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}/roles/${role.id}`, { method: 'PUT', headers: authHeader });
+    if (!put.ok) return fail('⚠️ Rolle konnte nicht vergeben werden. Die Bot-Rolle muss über **Dragons Tester** stehen.');
+    // Willkommens-DM an den neuen Tester (Name ohne „| …“)
+    let dmName = '';
+    try { const mr = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}`, { headers: authHeader }); if (mr.ok) { const mm = await mr.json(); dmName = String(mm.nick || mm.user?.global_name || mm.user?.username || '').split('|')[0].trim(); } } catch { /* ohne Namen */ }
+    const acceptDmOk = await require('./lib/ticket-core').sendAcceptDm(applicantId, guildId, dmName).catch(() => false);
+    const bdInfo = `\n${acceptDmOk ? '📩 Willkommens-Nachricht wurde zugestellt.' : '⚠️ Willkommens-Nachricht nicht möglich (DMs geschlossen).'}`;
+
+    const memberRes = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}`, { headers: authHeader });
+    if (memberRes.ok) {
+      const m = await memberRes.json();
+      // Aushilfe wird beim Annehmen als Tester entfernt
+      const normA = (n) => String(n || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const aushilfe = roles.find((r) => !r.managed && normA(r.name) === 'aushilfe');
+      let held = new Set(m.roles || []);
+      if (aushilfe && held.has(aushilfe.id)) {
+        const del = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${applicantId}/roles/${aushilfe.id}`, { method: 'DELETE', headers: { ...authHeader, 'X-Audit-Log-Reason': encodeURIComponent('Als Tester angenommen') } });
+        if (del.ok) held.delete(aushilfe.id);
+      }
+      held.add(role.id);
+      const heldNames = new Set(roles.filter((r) => held.has(r.id)).map((r) => r.name));
+      // Name: Tester hat Vorrang → „Name | Tester“
+      const winner = TESTER_ROLE;
+      const parsed = parseNick(m.nick || m.user?.global_name || m.user?.username);
+      parsed.tag = winner ? winner.tag : null;
+      await setNick(guildId, applicantId, buildNick(parsed));
+    }
+
+    embed.color = 0x248046;
+    embed.fields = [{ name: 'Status', value: `✅ Angenommen von **${adminName}** – <@${applicantId}> ist jetzt Tester! 🧪${bdInfo}` }];
+    return { data: { content: `<@${applicantId}>`, embeds: [embed], components: closeRow } };
+  };
+  (async () => {
+    let r;
+    try { r = await work(); } catch (err) { console.error('ticket:', err); r = fail('⚠️ Da ist etwas schiefgelaufen. Bitte nochmal klicken.'); }
+    finally { TICKET_BUSY.delete(busyKey); }
+    const send = (url, method, payload) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch((e) => console.error('ticket-antwort:', e));
+    if (r?.error) await send(hook, 'POST', { content: r.error, flags: 64 });
+    else if (r?.data) await send(`${hook}/messages/@original`, 'PATCH', r.data);
+  })();
+  return json(200, { type: 6 });
 }
 
 // Infoblatt-Formular abgeschickt
@@ -1706,7 +1725,7 @@ exports.handler = async (event) => {
   if (interaction.type === 1) return json(200, { type: 1 }); // PING -> PONG
 
   // 🖱️ Jeder Button-Klick / jede Auswahl → Mod-Log (auch für den UT Cup, bevor weitergeleitet wird)
-  if (interaction.type === 3) await Promise.race([require('./lib/modlog').logClick(interaction), new Promise((r) => setTimeout(r, 1200))]);
+  if (interaction.type === 3) Promise.resolve().then(() => require('./lib/modlog').logClick(interaction)).catch(() => {}); // nicht abwarten – Discord gibt nur 3 Sekunden
 
   // Ultimate Team Cup: gleiche Discord-App, eigener Teil → Anfrage an /api/cup/interactions weiterreichen
   if (isCupInteraction(interaction)) {
