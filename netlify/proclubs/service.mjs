@@ -184,7 +184,9 @@ export async function buildDaily(teamName,today){
   const matches=data.matches.filter(m=>m.date===tomorrow);
   if(!data.sources.length)return {error:'Keine Quelle lieferte Daten. '+data.issues.join(' ')};
   if(!matches.length)return {none:true,tomorrow,issues:data.issues};
-  const [first,...rest]=await render({...data,matches,sources:[...new Set(matches.map(m=>m.source).filter(Boolean))]},'schedule',Infinity,'Spielplan für morgen');
+  // Technische Hinweise nicht öffentlich posten, nur ins Server-Protokoll.
+  if(data.warnings.length)console.log('[proclubs] Hinweise zum Tagespost:',data.warnings.join(' | '));
+  const [first,...rest]=await render({...data,warnings:[],matches,sources:[...new Set(matches.map(m=>m.source).filter(Boolean))]},'schedule',Infinity,'Spielplan für morgen');
   first.content='📅 **'+data.team+' · Spielplan für morgen, '+displayDate(tomorrow)+'**\n'+first.content.split('\n').slice(1).join('\n');
   return {messages:[first,...rest],tomorrow};
 }

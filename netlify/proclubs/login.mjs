@@ -7,7 +7,12 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {createInterface} from 'node:readline/promises';
 import {config,PL_SEARCH} from './config.mjs';
 await mkdir(config.data,{recursive:true});
-const browser=await chromium.launch({headless:false});
+// Erst den Playwright-Browser, sonst den installierten Edge/Chrome (z. B. wenn Windows den Test-Browser blockiert).
+let browser;
+for(const opts of [{},{channel:'msedge'},{channel:'chrome'}]){
+  try{browser=await chromium.launch({headless:false,...opts});break;}catch(e){console.log('Browser '+(opts.channel||'chromium')+' startet nicht: '+String(e.message).split('\n')[0]);}
+}
+if(!browser)throw Error('Kein Browser startbar.');
 const context=await browser.newContext({timezoneId:'Europe/Berlin'});
 const page=await context.newPage();
 await page.goto(PL_SEARCH);
