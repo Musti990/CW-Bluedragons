@@ -23,6 +23,7 @@ async function palette(logo){
 export async function accentFromLogo(logo){return(await palette(logo)).accent;}
 function sourceInfo(m){
   if(m.demo)return {label:'PROLEAGUE · DEMO',color:'#f38ea5'};
+  if(m.source==='RPL')return {label:'RPL'+(m.day!==null&&m.day!==undefined?' · ST '+m.day:''),color:'#7fb2ff'};
   if(m.source==='VPG')return {label:m.league&&m.league!=='VPG'?m.league.toUpperCase():'VPG',color:'#ebcf72'};
   return {label:'PROLEAGUE'+(m.day!==null&&m.day!==undefined?' · ST '+m.day:''),color:'#f38ea5'};
 }

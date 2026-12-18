@@ -15,9 +15,11 @@ async function getProviders(){
   if(providers)return providers;
   const {searchVpg,fetchVpg}=await import('./vpg.mjs');
   const {searchPl,fetchPl,fetchPlResults}=await import('./pl.mjs');
+  const {searchRpl,fetchRpl}=await import('./rpl.mjs');
   providers={
     VPG:{search:searchVpg,fetch:fetchVpg,enabled:()=>config.vpgAllowed},
-    ProLeague:{search:searchPl,fetch:(t,mode)=>mode==='results'?fetchPlResults(t):fetchPl(t),enabled:()=>config.plAllowed}
+    ProLeague:{search:searchPl,fetch:(t,mode)=>mode==='results'?fetchPlResults(t):fetchPl(t),enabled:()=>config.plAllowed},
+    RPL:{search:searchRpl,fetch:fetchRpl,enabled:()=>config.rplAllowed}
   };
   return providers;
 }
@@ -197,7 +199,7 @@ async function dailyCommand(job,reply){
   if(aktion==='an'){
     st.daily={...st.daily,channel:channelId,team:String(opt(options,'verein')||st.daily.team||config.dailyTeam).slice(0,100),enabled:true};
     await saveState(st);
-    return await reply(`✅ Ab jetzt kommt hier jeden Tag um **${config.dailyHour}:00 Uhr** der Spielplan von **${st.daily.team}** für den nächsten Tag (VPG + ProLeague). Ohne Spiele am nächsten Tag wird nichts gepostet.`+warnDisabled());
+    return await reply(`✅ Ab jetzt kommt hier jeden Tag um **${config.dailyHour}:00 Uhr** der Spielplan von **${st.daily.team}** für den nächsten Tag (VPG, ProLeague und RPL). Ohne Spiele am nächsten Tag wird nichts gepostet.`+warnDisabled());
   }
   if(aktion==='aus'){
     st.daily.enabled=false;await saveState(st);
@@ -218,14 +220,15 @@ async function dailyCommand(job,reply){
     :'📅 Täglicher Spielplan ist **aus**. Einschalten: im gewünschten Kanal `/spielplan-taeglich aktion: An`.'+warnDisabled());
 }
 function warnDisabled(){
-  const off=[!config.vpgAllowed&&'VPG',!config.plAllowed&&'ProLeague'].filter(Boolean);
-  return off.length?`\n⚠️ Noch ausgeschaltet: ${off.join(' und ')} (Schalter ${off.map(o=>o==='VPG'?'VPG_AUTOMATION_ALLOWED':'PROLEAGUE_AUTOMATION_ALLOWED').join(', ')} in Coolify).`:'';
+  const sw={VPG:'VPG_AUTOMATION_ALLOWED',ProLeague:'PROLEAGUE_AUTOMATION_ALLOWED',RPL:'RPL_AUTOMATION_ALLOWED'};
+  const off=[!config.vpgAllowed&&'VPG',!config.plAllowed&&'ProLeague',!config.rplAllowed&&'RPL'].filter(Boolean);
+  return off.length?`\n⚠️ Noch ausgeschaltet: ${off.join(', ')} (Schalter ${off.map(o=>sw[o]).join(', ')} in Coolify).`:'';
 }
 
 // ---------- Zeitplan (alle 5 Minuten aus netlify/functions/proclubs-tick.mjs) ----------
 let busy=false;
 export async function tick(now=new Date()){
-  if(busy||(!config.vpgAllowed&&!config.plAllowed))return;
+  if(busy||(!config.vpgAllowed&&!config.plAllowed&&!config.rplAllowed))return;
   busy=true;
   try{
     await dailyTick(now);

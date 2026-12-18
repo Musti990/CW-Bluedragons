@@ -129,11 +129,11 @@ exports.handler = async () => {
 
   // ---------- Pro-Clubs-Spielplan (VPG + ProLeague) ----------
   const ligaOption = { name: 'liga', description: 'Datenquelle (Standard: Alle)', type: 3, required: false, choices: [
-    { name: 'Alle', value: 'Alle' }, { name: 'VPG', value: 'VPG' }, { name: 'ProLeague', value: 'ProLeague' },
+    { name: 'Alle', value: 'Alle' }, { name: 'VPG', value: 'VPG' }, { name: 'ProLeague', value: 'ProLeague' }, { name: 'RPL', value: 'RPL' },
   ] };
   const nameOption = { name: 'name', description: 'Vereinsname, auch teilweise (z. B. CW BlueDragons)', type: 3, required: true, min_length: 2, max_length: 100 };
   commands.push(
-    { name: 'verein', description: 'Spielplan eines Vereins von VPG und ProLeague als Grafik', options: [nameOption, ligaOption] },
+    { name: 'verein', description: 'Spielplan eines Vereins von VPG, ProLeague und RPL als Grafik', options: [nameOption, ligaOption] },
     { name: 'ergebnisse', description: 'Letzte Ergebnisse eines Vereins von VPG und ProLeague als Grafik', options: [nameOption, ligaOption] },
     { name: 'abo', description: 'Spielplan-Änderungen und neue Ergebnisse automatisch in diesen Kanal posten – nur Admins', options: [nameOption, ligaOption] },
     { name: 'abos', description: 'Zeigt die Spielplan-Abos in diesem Kanal' },

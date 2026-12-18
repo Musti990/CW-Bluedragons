@@ -58,6 +58,16 @@ sent.length=0;assert.equal(await S.dailyTick(new Date('2026-12-21T16:00:00Z')),'
 sent.length=0;await S.runCommand(job('spielplan-taeglich',[{name:'aktion',value:'status'}]));assert.match(sent[0].content,/ist \*\*an\*\*/);
 await S.runCommand(job('spielplan-taeglich',[{name:'aktion',value:'aus'}]));assert.equal(await S.dailyTick(new Date('2026-12-22T16:00:00Z')),'skip');ok('Status + Aus');
 
+// RPL-Leser (ProClubs World) mit nachgebautem HTML
+{const {parseRplPage,rplDate}=await import('./rpl.mjs');
+const html='<h1 b-x>Liga 2</h1><span>Matchday 17</span><select aria-label="Club"><option value="0">All clubs</option><option value="228">CW BlueDragons</option><option value="196">FC ONE TOUCH</option></select>'+
+'<article class="lfv-row" data-league-fixture><img src="/l/1.webp" alt="FC ONE TOUCH"><strong title="FC ONE TOUCH">FC ONE TOUCH</strong><div class="lfv-score lfv-score--time" title="21 Dec"><strong>20:10</strong></div><strong title="CW BlueDragons">CW BlueDragons</strong><img src="/l/2.webp" alt="CW BlueDragons"></article>'+
+'<article class="lfv-row"><strong title="A">A</strong><div class="lfv-score" title="Final"><strong>2 - 1</strong></div><strong title="B">B</strong></article>';
+const p=parseRplPage(html,new Date('2026-12-19T12:00:00Z'));
+assert.equal(p.league,'Liga 2');assert.equal(p.matchday,17);assert.deepEqual(p.teams,['CW BlueDragons','FC ONE TOUCH']);
+assert.deepEqual([p.rows[0].date,p.rows[0].time,p.rows[0].home,p.rows[0].away,p.rows[0].awayLogoUrl],['2026-12-21','20:10','FC ONE TOUCH','CW BlueDragons','/l/2.webp']);
+assert.equal(p.rows[1].homeScore,2);assert.equal(rplDate('3 Jan',new Date('2026-12-19T12:00:00Z')),'2027-01-03');ok('RPL: Spieltag, Uhrzeit, Datum (auch über Jahreswechsel), Wappen');}
+
 const out=process.argv[2];
 if(out){await writeFile(join(out,'proclubs-spielplan-morgen.png'),bild);console.log('Beispielbild:',join(out,'proclubs-spielplan-morgen.png'));}
 console.log(`\nAlle ${n} Prüfungen bestanden.`);
