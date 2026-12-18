@@ -442,6 +442,21 @@ export async function refreshGroupPlan(t, gName) {
 export async function refreshBracket(t) {
   const cfg = await getConfig();
   if (!cfg.channels.ko || !t.koSize) return;
+  // Turnierbaum als Bild (CW-Vorlage); dieselbe Nachricht wird bei jedem Ergebnis bearbeitet
+  try {
+    const clubs = await getClubs();
+    const platforms = Object.fromEntries(Object.entries(clubs).map(([n, c]) => [n, c?.platform || null]));
+    const { bracketImage } = await import("./bracketgfx.mjs");
+    const files = [{ name: "turnierbaum.png", buffer: await bracketImage(t, platforms) }];
+    const payload = { content: `⭐ **Turnierbaum · ${V.esc(t.name)}**\n-# Aktualisiert sich automatisch`, embeds: [], components: [] };
+    let res = t.msgs.bracket ? await sendFiles(cfg.channels.ko, payload, files, t.msgs.bracket) : null;
+    if (!res) res = await sendFiles(cfg.channels.ko, payload, files); // alte Nachricht weg → neu posten
+    if (res?.id) {
+      if (res.id !== t.msgs.bracket) await mutate(tKey(t.channelId), (x) => { x.msgs.bracket = res.id; });
+      return;
+    }
+  } catch (e) { console.error("Turnierbaum-Grafik:", e?.message || e); }
+  // Falls das Bild nicht klappt: wie bisher als Text
   const id = await upsertMessage(cfg.channels.ko, t.msgs.bracket, V.bracket(t));
   if (id && id !== t.msgs.bracket) await mutate(tKey(t.channelId), (x) => { x.msgs.bracket = id; });
 }
