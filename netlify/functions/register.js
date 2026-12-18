@@ -127,6 +127,28 @@ exports.handler = async () => {
     ] }],
   });
 
+  // ---------- Pro-Clubs-Spielplan (VPG + ProLeague) ----------
+  const ligaOption = { name: 'liga', description: 'Datenquelle (Standard: Alle)', type: 3, required: false, choices: [
+    { name: 'Alle', value: 'Alle' }, { name: 'VPG', value: 'VPG' }, { name: 'ProLeague', value: 'ProLeague' },
+  ] };
+  const nameOption = { name: 'name', description: 'Vereinsname, auch teilweise (z. B. CW BlueDragons)', type: 3, required: true, min_length: 2, max_length: 100 };
+  commands.push(
+    { name: 'verein', description: 'Spielplan eines Vereins von VPG und ProLeague als Grafik', options: [nameOption, ligaOption] },
+    { name: 'ergebnisse', description: 'Letzte Ergebnisse eines Vereins von VPG und ProLeague als Grafik', options: [nameOption, ligaOption] },
+    { name: 'abo', description: 'Spielplan-Änderungen und neue Ergebnisse automatisch in diesen Kanal posten – nur Admins', options: [nameOption, ligaOption] },
+    { name: 'abos', description: 'Zeigt die Spielplan-Abos in diesem Kanal' },
+    { name: 'abos-stop', description: 'Stoppt alle Spielplan-Abos in diesem Kanal – nur Admins' },
+    { name: 'spielplan-taeglich', description: 'Jeden Tag um 17 Uhr den Spielplan für morgen posten – nur Admins', options: [
+      { name: 'aktion', description: 'Was tun?', type: 3, required: true, choices: [
+        { name: 'An (in diesem Kanal)', value: 'an' },
+        { name: 'Aus', value: 'aus' },
+        { name: 'Jetzt testen (nur für dich sichtbar)', value: 'jetzt' },
+        { name: 'Status', value: 'status' },
+      ] },
+      { name: 'verein', description: 'Vereinsname (Standard: CW BlueDragons)', type: 3, required: false, max_length: 100 },
+    ] },
+  );
+
   commands.push({
     name: 'transfers',
     description: 'Postet das Transfer-Panel (Neuzugang / Abgang mit Grafik) – nur Admins',

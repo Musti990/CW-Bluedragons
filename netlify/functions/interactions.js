@@ -1320,6 +1320,37 @@ async function handleTicketModal(interaction) {
   return json(200, { type: 4, data: { embeds: [infoEmbed(applicantId, info, wasComplete)], allowed_mentions: { parse: [] } } });
 }
 
+// ---------- Pro-Clubs-Spielplan (VPG + ProLeague): /verein, /ergebnisse, /abo, /abos, /abos-stop, /spielplan-taeglich ----------
+// Suche + Grafik dauern länger als 3 Sekunden: sofort "Bot denkt nach …" antworten, Rest macht proclubs-worker.
+const PROCLUBS_COMMANDS = new Set(['verein', 'ergebnisse', 'abo', 'abos', 'abos-stop', 'spielplan-taeglich']);
+const PROCLUBS_ADMIN = new Set(['abo', 'abos-stop', 'spielplan-taeglich']);
+const PROCLUBS_PRIVATE = new Set(['abos', 'abos-stop', 'spielplan-taeglich']);
+async function handleProClubsCommand(interaction) {
+  const command = interaction.data.name;
+  if (PROCLUBS_ADMIN.has(command) && !(await isKaderAdmin(interaction))) return ephemeral('⛔ Nur Admins können das einstellen.');
+  if (!process.env.CRON_SECRET) return ephemeral('⚠️ CRON_SECRET fehlt in den Einstellungen – der Spielplan-Teil kann nicht starten.');
+  const job = {
+    command,
+    options: interaction.data.options || [],
+    channelId: interaction.channel_id,
+    guildId: interaction.guild_id,
+    userId: interaction.member?.user?.id || interaction.user?.id,
+    appId: interaction.application_id,
+    token: interaction.token,
+  };
+  try {
+    await fetch(`${process.env.URL}/.netlify/functions/proclubs-worker`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-worker-secret': process.env.CRON_SECRET },
+      body: JSON.stringify(job),
+      signal: AbortSignal.timeout(1200),
+    });
+  } catch {
+    // Timeout ist gewollt: der Worker arbeitet im Hintergrund weiter
+  }
+  return json(200, { type: 5, data: PROCLUBS_PRIVATE.has(command) ? { flags: 64 } : {} });
+}
+
 // Was gehört zum Zusagen-Bot? Alles andere (Befehle /ut-…, Cup-Buttons) gehört zum Ultimate Team Cup.
 const BD_PREFIXES = ['contact:', 'sched:', 'poll:', 'srules:', 'bdp:', 'genrole:', 'kader:', 'lineup:', 'posnick:', 'posrole:', 'ticket:', 'ticketform:', 'rsvp:'];
 function isCupInteraction(i) {
@@ -1874,6 +1905,10 @@ exports.handler = async (event) => {
 
   if (interaction.type === 2 && interaction.data?.name === 'kader') {
     return handleKaderCommand(interaction);
+  }
+
+  if (interaction.type === 2 && PROCLUBS_COMMANDS.has(interaction.data?.name)) {
+    return handleProClubsCommand(interaction);
   }
 
   // Autovervollständigung (Clubsuche bei /session)

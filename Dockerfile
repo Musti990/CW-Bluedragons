@@ -10,6 +10,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
+# Unsichtbarer Browser (Chromium) für den Pro-Clubs-Spielplan (VPG + ProLeague lesen)
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npx playwright install --with-deps --only-shell chromium \
+ && rm -rf /var/lib/apt/lists/*
+
 # Original-Netlify-Paket nur für den einmaligen Daten-Import behalten,
 # danach @netlify/blobs durch den lokalen Datei-Speicher ersetzen
 COPY contabo/blobs /tmp/blobs-shim
