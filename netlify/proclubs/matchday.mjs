@@ -20,6 +20,25 @@ async function palette(logo){
     return {base:hex(rgb.map(x=>12+x/peak*67)),accent:hex(rgb.map(x=>94+x/peak*153))};
   }catch{return fallback;}
 }
+// Weißen/hellen Hintergrund, der vom Bildrand aus zusammenhängt, durchsichtig machen (Wappen selbst bleibt unverändert).
+export async function cutout(input){
+  const {data,info}=await sharp(input).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  const {width:w,height:h}=info,seen=new Uint8Array(w*h),queue=[];
+  const light=i=>{const r=data[i*4],g=data[i*4+1],b=data[i*4+2],a=data[i*4+3];return a<20||(Math.min(r,g,b)>=225&&Math.max(r,g,b)-Math.min(r,g,b)<=30);};
+  for(let x=0;x<w;x++)queue.push(x,(h-1)*w+x);
+  for(let y=0;y<h;y++)queue.push(y*w,y*w+w-1);
+  let cleared=0;
+  while(queue.length){
+    const i=queue.pop();
+    if(seen[i]||!light(i))continue;
+    seen[i]=1;data[i*4+3]=0;cleared++;
+    const x=i%w,y=(i-x)/w;
+    if(x>0)queue.push(i-1);if(x<w-1)queue.push(i+1);if(y>0)queue.push(i-w);if(y<h-1)queue.push(i+w);
+  }
+  // Wenn fast alles hell war (z. B. ein weißes Wappen), lieber das Original lassen.
+  if(cleared>w*h*0.9)return input;
+  return sharp(data,{raw:{width:w,height:h,channels:4}}).trim({threshold:1}).png().toBuffer().catch(()=>sharp(data,{raw:{width:w,height:h,channels:4}}).png().toBuffer());
+}
 export async function accentFromLogo(logo){return(await palette(logo)).accent;}
 function sourceInfo(m){
   if(m.demo)return {label:'PROLEAGUE · DEMO',color:'#f38ea5'};
@@ -83,12 +102,9 @@ export async function buildMatchday({team,teamLogo,matches,sources,mode='schedul
  const overlays=[];
  async function add(logo,left,top,size){
    if(!logo)return;
-   try{const input=await sharp(Buffer.from(logo,'base64')).resize(size,size,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}}).png().toBuffer();overlays.push({input,top,left});}catch{}
+   try{const input=await sharp(await cutout(Buffer.from(logo,'base64'))).resize(size,size,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}}).png().toBuffer();overlays.push({input,top,left});}catch{}
  }
- if(teamLogo){
-   svg+=`<rect x="60" y="34" width="72" height="72" rx="14" fill="#eef2f8" stroke="${accent}" stroke-width="1.5"/>`;
-   await add(teamLogo,68,42,56);
- }
+ if(teamLogo)await add(teamLogo,58,32,76);
  const clubName=short(team.toUpperCase(),47),clubX=teamLogo?152:62;
  svg+=txt(clubX,58,sources.map(x=>x.toUpperCase()).join(' / '),18,accent,'font-weight="700" letter-spacing="2.1"');
  svg+=txt(clubX,97,clubName,Math.max(23,Math.min(32,Math.floor(950/(Math.max(1,clubName.length)*.68)))),'#ffffff','font-weight="700" letter-spacing="0.8"');
@@ -125,8 +141,7 @@ export async function buildMatchday({team,teamLogo,matches,sources,mode='schedul
    const names=[[m.home,m.homeLogo,500],[m.away,m.awayLogo,1100]];
    for(const [name,logo,cx] of names){
      if(logo){
-       svg+=`<rect x="${cx-30}" y="${top+8}" width="60" height="60" rx="11" fill="#eef2f8" stroke="${accent}" stroke-opacity=".45"/>`;
-       await add(logo,cx-25,top+13,50);
+       await add(logo,cx-31,top+5,62);
      }
      const lines=wordLines(name,27);
      for(const [i,line] of lines.entries())svg+=txt(cx,top+(lines.length===1?92:86)+i*22,line,lines.length===1?23:19,'#ffffff','text-anchor="middle" font-weight="700"');
