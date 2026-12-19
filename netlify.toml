@@ -8,5 +8,9 @@
   included_files = ["netlify/cup-assets/**"]
 
 # /session: alle 2 Minuten auf neue Spiele prüfen (ohne aktive Session passiert nichts)
+# Spielbericht (EA): alle 15 Minuten neues Spiel von Blue Dragons 1 in #match-statistik posten
+[functions."auto-matchreport"]
+  schedule = "*/15 * * * *"
+
 [functions."session-check"]
   schedule = "*/2 * * * *"

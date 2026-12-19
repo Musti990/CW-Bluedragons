@@ -207,7 +207,7 @@ async function runScheduled(name, at) {
     const out = await invoke(name, {
       method: "POST",
       url: `${process.env.URL}/.netlify/functions/${name}`,
-      headers: { "content-type": "application/json", "user-agent": "Netlify Clockwork" },
+      headers: { "content-type": "application/json", "user-agent": "Netlify Clockwork", ...(process.env.CRON_SECRET ? { "x-worker-secret": process.env.CRON_SECRET } : {}) },
       body: Buffer.from(JSON.stringify({ next_run: new Date(at.getTime() + 60_000).toISOString() })),
     });
     if (out.status >= 400) console.warn(`[zeitplan] ${name}: Status ${out.status}`);

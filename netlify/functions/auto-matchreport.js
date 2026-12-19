@@ -22,7 +22,8 @@ const {
 
 exports.handler = async (event) => {
   // Schutz: nur mit korrektem Geheimwert aufrufbar
-  const providedSecret = event.queryStringParameters?.secret;
+  // Geheimwert per ?secret=… (alter Weg) oder per Kopfzeile vom Zeitplan des eigenen Servers
+  const providedSecret = event.queryStringParameters?.secret || event.headers?.['x-worker-secret'];
   if (!process.env.CRON_SECRET || providedSecret !== process.env.CRON_SECRET) {
     return { statusCode: 401, body: JSON.stringify({ error: 'Nicht autorisiert' }) };
   }
@@ -31,7 +32,7 @@ exports.handler = async (event) => {
   const force = event.queryStringParameters?.force === '1'; // Test: Duplikat-Prüfung überspringen
   const results = [];
 
-  for (const club of CLUBS) {
+  for (const club of CLUBS.filter((c) => c.clubId)) { // Clubs ohne EA-ID überspringen
     try {
       const [match] = await getRecentMatches(club.clubId, 5);
       if (!match) {
