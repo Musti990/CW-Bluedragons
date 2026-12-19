@@ -75,7 +75,7 @@ export async function gather(teams,mode,initialIssues=[]){
   const team=teams[0]?.name||'Spielplan',sources=schedules.map(s=>s.source);
   const warnings=[...issues,...schedules.flatMap(s=>s.warnings||[])];
   const signature=createHash('sha256').update(JSON.stringify({sources,matches:matches.map(m=>[m.id,m.homeScore,m.awayScore,m.homeLogo,m.awayLogo]),warnings})).digest('hex');
-  return {team,sources,warnings,issues,signature,matches,teamLogo:schedules.find(s=>s.teamLogo)?.teamLogo,ok:schedules.length===teams.length&&schedules.length>0,
+  return {team,sources,warnings,issues,signature,matches,teamLogo:(schedules.find(s=>s.teamLogo&&s.source!=='VPG')||schedules.find(s=>s.teamLogo))?.teamLogo,ok:schedules.length===teams.length&&schedules.length>0,
     successSources:mode==='results'?schedules.filter(s=>s.resultsVerified!==false&&s.matches.length>0).map(s=>s.source):sources};
 }
 // Nachrichten mit Bild: [{content, files:[{name,buffer}]}]
