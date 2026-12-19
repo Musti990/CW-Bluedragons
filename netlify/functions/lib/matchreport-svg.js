@@ -93,6 +93,7 @@ function matchTypeLabel(t) {
   if (t === 'friendlyMatch') return 'FRIENDLY MATCH';
   if (t === 'playoffMatch') return 'PLAYOFF MATCH';
   if (t === 'cupMatch') return 'CUP MATCH';
+  if (t) return String(t).toUpperCase(); // z. B. "PROLEAGUE · SPIELTAG 19"
   return 'PRO CLUBS MATCH';
 }
 

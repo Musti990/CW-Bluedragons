@@ -284,4 +284,37 @@ async function pollSubs(){
   fresh.subs=fresh.subs.map(x=>st.subs.find(y=>y.key===x.key)||x);
   await saveState(fresh);
 }
+// ---------- Ligaspiel-Abgleich für den EA-Spielbericht ----------
+// Uhrzeit "JJJJ-MM-TT HH:MM" in Berliner Zeit -> Millisekunden (UTC)
+export function berlinEpoch(date,time){
+  const guess=Date.parse(date+'T'+time+':00Z');
+  const p=berlinParts(new Date(guess));
+  const local=Date.parse(p.date+'T'+String(p.hour).padStart(2,'0')+':'+String(p.minute).padStart(2,'0')+':00Z');
+  return guess-(local-guess);
+}
+// Alle bekannten Ligaspiele (Spielplan + Ergebnisse) aus VPG, ProLeague und RPL
+export async function leagueFixtures(teamName=config.dailyTeam){
+  const {hits}=await lookup(teamName,'Alle');
+  const {teams}=bestPerSource(hits);
+  const all=new Map();
+  for(const t of teams)for(const mode of ['schedule','results']){
+    try{for(const m of (await getSchedule(t,mode)).matches)if(m.date&&m.time)all.set(m.source+'|'+m.date+'|'+m.time+'|'+m.home+'|'+m.away,m);}
+    catch(e){console.warn('[proclubs] Ligaspiel-Abgleich',t.source+':',e.message);}
+  }
+  return [...all.values()];
+}
+// Passt ein EA-Spiel (Endzeit) zu einem Ligaspiel? Ein Spiel dauert etwa 20 Minuten,
+// daher muss das Ende 5 bis 50 Minuten nach dem angesetzten Anstoß liegen.
+export function matchFixture(fixtures,endMs){
+  let best=null;
+  for(const f of fixtures){
+    const diff=endMs-berlinEpoch(f.date,f.time);
+    if(diff>=5*60000&&diff<=50*60000&&(!best||diff<best.diff))best={diff,fixture:f};
+  }
+  return best?.fixture||null;
+}
+export function fixtureLabel(f){
+  const name=f.source==='VPG'?(f.league&&f.league!=='VPG'?f.league:'VPG'):f.source==='RPL'?(f.league||'RPL'):'ProLeague';
+  return name+(f.day!==null&&f.day!==undefined?' · Spieltag '+f.day:'');
+}
 export {viennaNow};

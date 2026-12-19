@@ -32,35 +32,49 @@ exports.handler = async (event) => {
   const force = event.queryStringParameters?.force === '1'; // Test: Duplikat-Prüfung überspringen
   const results = [];
 
+  // Nur Ligaspiele: ein EA-Spiel wird nur gepostet, wenn zur gleichen Zeit ein Spiel aus
+  // VPG, ProLeague oder RPL angesetzt war (Testspiele, Freundschaftsspiele, Turniere fallen weg).
+  const svc = await import('../proclubs/service.mjs');
+  const WINDOW_MS = 3 * 60 * 60 * 1000; // nur Spiele der letzten 3 Stunden prüfen
+  let fixtures = null;
+
   for (const club of CLUBS.filter((c) => c.clubId)) { // Clubs ohne EA-ID überspringen
     try {
-      const [match] = await getRecentMatches(club.clubId, 5);
-      if (!match) {
-        results.push({ club: club.label, status: 'kein Spiel gefunden' });
-        continue;
-      }
-
-      const matchId = matchIdOf(match, club.clubId);
-      if (!force && (await isPosted(store, club.clubId, matchId))) {
+      const recent = (await getRecentMatches(club.clubId, 5))
+        .filter((m) => Date.now() - Number(m.timestamp) * 1000 <= WINDOW_MS)
+        .reverse(); // ältestes zuerst
+      if (!recent.length) {
         results.push({ club: club.label, status: 'kein neues Spiel' });
         continue;
       }
 
-      const channelId = await findChannelId();
-      if (!channelId) {
-        results.push({ club: club.label, status: `Kanal "${TARGET_CHANNEL_NAME}" nicht gefunden` });
-        continue;
+      for (const match of recent) {
+        const matchId = matchIdOf(match, club.clubId);
+        if (!force && (await isPosted(store, club.clubId, matchId))) continue;
+
+        fixtures ??= await svc.leagueFixtures();
+        const fixture = svc.matchFixture(fixtures, Number(match.timestamp) * 1000);
+        if (!fixture) {
+          results.push({ club: club.label, status: 'kein Ligaspiel (übersprungen)', matchId });
+          continue;
+        }
+
+        const channelId = await findChannelId();
+        if (!channelId) {
+          results.push({ club: club.label, status: `Kanal "${TARGET_CHANNEL_NAME}" nicht gefunden` });
+          break;
+        }
+
+        const label = svc.fixtureLabel(fixture);
+        const reportData = await buildReportData(match, club, { matchType: label });
+        const statsRoleId = await findStatsRoleId();
+        await postImagesToDiscord(channelId, await renderReportImages(reportData), {
+          roleId: statsRoleId,
+          text: `📊 Neues Ligaspiel von **${club.label}** · ${label}`,
+        });
+        await markPosted(store, club.clubId, matchId);
+        results.push({ club: club.label, status: 'gepostet', matchId, liga: label });
       }
-
-      const reportData = await buildReportData(match, club);
-      const statsRoleId = await findStatsRoleId();
-      await postImagesToDiscord(channelId, await renderReportImages(reportData), {
-        roleId: statsRoleId,
-        text: `📊 Neues Spiel von **${club.label}**`,
-      });
-      await markPosted(store, club.clubId, matchId);
-
-      results.push({ club: club.label, status: 'gepostet', matchId });
     } catch (err) {
       results.push({ club: club.label, status: 'Fehler: ' + err.message });
     }
