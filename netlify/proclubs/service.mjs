@@ -127,7 +127,7 @@ export async function runCommand(job){
   try{
     if(command==='abos'){
       const st=await loadState();
-      const list=st.subs.filter(s=>s.channel===channelId).map(s=>'• '+s.teams.map(t=>t.name+' ('+t.source+')').join(' / '));
+      const list=st.subs.filter(s=>s.channel===channelId).map(s=>'• '+s.teams.map(t=>t.name+' ('+t.source+')').join(' / ')+(s.resultsOnly?' – nur Ergebnisse':''));
       return await reply(list.length?'**Abos in diesem Kanal**\n'+list.join('\n'):'Keine Abos in diesem Kanal.');
     }
     if(command==='abos-stop'){
@@ -146,8 +146,10 @@ export async function runCommand(job){
     if(!hits.length)return await reply('Kein Verein gefunden. '+issues.join(' '));
     const {teams,others}=bestPerSource(hits);
     const hint=others.length?'\nℹ️ Weitere Treffer: '+others.slice(0,6).map(t=>t.name+' ('+t.source+')').join(', ')+' – für einen davon den Namen genauer eingeben.':'';
+    const resultsOnly=command==='abo'&&opt(options,'art')==='ergebnisse';
     const data=await gather(teams,mode,issues);
-    const items=await render(data,mode,mode==='results'?12:Infinity);
+    const items=resultsOnly?[]:await render(data,mode,mode==='results'?12:Infinity);
+    if(resultsOnly)items.push({content:'**'+data.team+'** – Ergebnis-Abo wird eingerichtet …',files:[]});
     items[0].content=(items[0].content+hint).slice(0,1990);
     await reply(items[0]);
     for(const m of items.slice(1))await discord.followUp(appId,token,m);
@@ -158,10 +160,11 @@ export async function runCommand(job){
       const key=channelId+'|'+teams.map(clubKey).sort().join(';');
       let sub=st.subs.find(s=>s.key===key);
       if(!sub){sub={key,channel:channelId,teams,last:data.ok?data.signature:null,seenResults:{},resultInitialized:[]};st.subs.push(sub);}
+      sub.resultsOnly=resultsOnly;
       for(const m of results.matches)sub.seenResults[m.id]=resultScore(m);
       for(const s of results.successSources)if(!sub.resultInitialized.includes(s))sub.resultInitialized.push(s);
       await saveState(st);
-      await discord.followUp(appId,token,{content:'✅ Abo eingerichtet: Spielplan-Änderungen und neue Ergebnisse kommen automatisch in diesen Kanal (Prüfung alle '+config.interval/60000+' Minuten).'},true);
+      await discord.followUp(appId,token,{content:'✅ Abo eingerichtet: '+(resultsOnly?'Neue Ergebnisse':'Spielplan-Änderungen und neue Ergebnisse')+' kommen automatisch in diesen Kanal (Prüfung alle '+config.interval/60000+' Minuten).'},true);
     }
   }catch(e){
     console.error('[proclubs] Befehl',command,e);
@@ -258,8 +261,8 @@ async function pollSubs(){
   const st=await loadState();
   for(const s of st.subs){
     try{
-      const schedule=await gather(s.teams,'schedule');
-      if(schedule.ok&&s.last!==schedule.signature){
+      const schedule=s.resultsOnly?null:await gather(s.teams,'schedule');
+      if(schedule&&schedule.ok&&s.last!==schedule.signature){
         for(const m of await render(schedule,'schedule'))await discord.send(s.channel,m);
         s.last=schedule.signature;
       }

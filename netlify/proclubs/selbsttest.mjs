@@ -43,6 +43,16 @@ S.setProvidersForTest({VPG:{...vpg,enabled:()=>true},ProLeague:{...pl,enabled:()
 await S.tick(new Date('2026-12-19T10:00:00Z'));
 assert.equal(sent.filter(m=>m.to==='channel:chan1').length,1);assert.match(sent[0].content,/0:2/);assert.doesNotMatch(sent[0].content,/3:1/);ok('Abo postet nur das NEUE Ergebnis, Spielplan unverändert -> kein Doppelpost');
 sent.length=0;await S.runCommand(job('abos-stop'));assert.match(sent[0].content,/gestoppt/);ok('/abos-stop');
+// Nur-Ergebnis-Abo: Spielplan-Änderung wird NICHT gepostet, neues Ergebnis schon
+sent.length=0;await S.runCommand(job('abo',[{name:'name',value:'CW BlueDragons'},{name:'art',value:'ergebnisse'}]));
+assert.ok(sent.some(m=>m.ephemeral&&/Abo eingerichtet: Neue Ergebnisse kommen/.test(m.content)));assert.ok(!sent.some(m=>/Spielplan/.test(m.content||'')&&m.files?.length&&/spielplan/.test(m.files[0].name)));
+sent.length=0;await S.runCommand(job('abos'));assert.match(sent[0].content,/nur Ergebnisse/);
+plResults=[...plResults,{id:'pl-r3',date:'2026-12-20',time:'21:00',day:19,home:'Limited Edition',away:'CW BlueDragons',homeScore:1,awayScore:4,source:'ProLeague'}];
+const vpgNeu={...vpg,fetch:async(t,mode)=>({source:'VPG',teamLogo:logo,matches:mode==='results'?[]:[{id:'v9',date:'2026-12-22',time:'21:30',day:null,home:'CW BlueDragons',away:'Neuer Gegner',source:'VPG'}]})};
+S.setProvidersForTest({VPG:{...vpgNeu,enabled:()=>true},ProLeague:{...pl,enabled:()=>true}});
+sent.length=0;await S.tick(new Date('2026-12-20T23:00:00Z'));
+const posts=sent.filter(m=>m.to==='channel:chan1');assert.equal(posts.length,1);assert.match(posts[0].content,/1:4/);assert.doesNotMatch(posts[0].content,/Neuer Gegner/);ok('Nur-Ergebnis-Abo: nur das neue Ergebnis, keine Spielplan-Änderung');
+sent.length=0;await S.runCommand(job('abos-stop'));S.setProvidersForTest({VPG:{...vpg,enabled:()=>true},ProLeague:{...pl,enabled:()=>true}});
 
 // Täglicher Spielplan
 sent.length=0;await S.runCommand(job('spielplan-taeglich',[{name:'aktion',value:'an'}]));assert.match(sent[0].content,/17:00 Uhr/);assert.match(sent[0].content,/CW BlueDragons/);ok('/spielplan-taeglich An');
@@ -67,6 +77,13 @@ const p=parseRplPage(html,new Date('2026-12-19T12:00:00Z'));
 assert.equal(p.league,'Liga 2');assert.equal(p.matchday,17);assert.deepEqual(p.teams,['CW BlueDragons','FC ONE TOUCH']);
 assert.deepEqual([p.rows[0].date,p.rows[0].time,p.rows[0].home,p.rows[0].away,p.rows[0].awayLogoUrl],['2026-12-21','20:10','FC ONE TOUCH','CW BlueDragons','/l/2.webp']);
 assert.equal(p.rows[1].homeScore,2);assert.equal(rplDate('3 Jan',new Date('2026-12-19T12:00:00Z')),'2027-01-03');ok('RPL: Spieltag, Uhrzeit, Datum (auch über Jahreswechsel), Wappen');}
+{const {parseRplDay}=await import('./rpl.mjs');
+const day='<section class="mx-block " data-competition="league:19"><h3>Liga 2</h3><span>Matchday 16</span><span>Host: Reekis Prime League</span>'+
+'<div class="mx-row is-ft " data-match-row="2975"><span class="mx-row__time">20:10<small>UTC+1</small></span> <span class="mx-side mx-side--home is-loss"><span class="mx-side__name">District Eleven</span> <img src="/l/634-128.webp" alt="" /></span> <span class="mx-score "><b>1</b><i>:</i><b>6</b></span> <span class="mx-side mx-side--away is-win"><img src="/l/647-128.webp" alt="" /> <span class="mx-side__name">CW BlueDragons</span></span> <span class="mx-row__status"><span class="mx-pill mx-pill--muted ">FT</span></span></div>'+
+'<div class="mx-row is-sched " data-match-row="2993"><span class="mx-row__time">20:10</span> <span class="mx-side mx-side--home "><span class="mx-side__name">FC ONE TOUCH</span></span> <span class="mx-score is-sched"><em>VS</em></span> <span class="mx-side mx-side--away "><span class="mx-side__name">CW BlueDragons</span></span> <span class="mx-row__status"><span class="mx-pill mx-pill--cyan ">Upcoming</span></span></div></section>';
+const r=parseRplDay(day,'2026-12-14');assert.equal(r.length,2);
+assert.deepEqual([r[0].id,r[0].home,r[0].away,r[0].homeScore,r[0].awayScore,r[0].final,r[0].day,r[0].awayLogoUrl],['2975','District Eleven','CW BlueDragons',1,6,true,16,'/l/647-128.webp']);
+assert.equal(r[1].final,false);ok('RPL-Ergebnisse: Endstand, Wappen, offene Spiele werden nicht als Ergebnis gezählt');}
 
 const out=process.argv[2];
 if(out){await writeFile(join(out,'proclubs-spielplan-morgen.png'),bild);console.log('Beispielbild:',join(out,'proclubs-spielplan-morgen.png'));}

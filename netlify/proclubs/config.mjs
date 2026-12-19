@@ -9,6 +9,7 @@ export const config={
   rplAllowed:process.env.RPL_AUTOMATION_ALLOWED==='true',
   // RPL-Ligen (ProClubs World); die Adresse ohne Saison zeigt immer den aktuellen Spieltag.
   rplLeagues:(process.env.RPL_LEAGUE_URLS||'https://proclubsworld.com/leagues/reekis-prime-league/liga-2/matches').split(',').map(s=>s.trim()).filter(Boolean),
+  rplResultDays:Math.min(35,Math.max(7,Number(process.env.RPL_RESULT_DAYS)||21)),
   interval:Math.max(15,Number(process.env.POLL_MINUTES)||15)*60000,
   weeks:Math.min(3,Math.max(1,Number(process.env.SCAN_WEEKS)||2)),
   data:dataDir,profile:join(dataDir,'browser-profile'),plState:join(dataDir,'proleague-state.json'),

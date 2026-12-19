@@ -135,7 +135,9 @@ exports.handler = async () => {
   commands.push(
     { name: 'verein', description: 'Spielplan eines Vereins von VPG, ProLeague und RPL als Grafik', options: [nameOption, ligaOption] },
     { name: 'ergebnisse', description: 'Letzte Ergebnisse eines Vereins von VPG und ProLeague als Grafik', options: [nameOption, ligaOption] },
-    { name: 'abo', description: 'Spielplan-Änderungen und neue Ergebnisse automatisch in diesen Kanal posten – nur Admins', options: [nameOption, ligaOption] },
+    { name: 'abo', description: 'Neue Ergebnisse (und auf Wunsch Spielplan-Änderungen) automatisch hier posten – nur Admins', options: [nameOption, ligaOption,
+      { name: 'art', description: 'Was gepostet wird (Standard: Spielplan + Ergebnisse)', type: 3, required: false, choices: [
+        { name: 'Spielplan + Ergebnisse', value: 'alles' }, { name: 'Nur Ergebnisse', value: 'ergebnisse' }] }] },
     { name: 'abos', description: 'Zeigt die Spielplan-Abos in diesem Kanal' },
     { name: 'abos-stop', description: 'Stoppt alle Spielplan-Abos in diesem Kanal – nur Admins' },
     { name: 'spielplan-taeglich', description: 'Jeden Tag um 17 Uhr den Spielplan für morgen posten – nur Admins', options: [
