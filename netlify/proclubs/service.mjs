@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {config} from './config.mjs';
 import {buildMatchday} from './matchday.mjs';
 import {upcoming,viennaNow,displayDate} from './parse.mjs';
+import {normalized} from './lookup.mjs';
 
 // ---------- Datenquellen (für Tests austauschbar) ----------
 let providers=null;
@@ -75,7 +76,10 @@ export async function gather(teams,mode,initialIssues=[]){
   const team=teams[0]?.name||'Spielplan',sources=schedules.map(s=>s.source);
   const warnings=[...issues,...schedules.flatMap(s=>s.warnings||[])];
   const signature=createHash('sha256').update(JSON.stringify({sources,matches:matches.map(m=>[m.id,m.homeScore,m.awayScore,m.homeLogo,m.awayLogo]),warnings})).digest('hex');
-  return {team,sources,warnings,issues,signature,matches,teamLogo:(schedules.find(s=>s.teamLogo&&s.source!=='VPG')||schedules.find(s=>s.teamLogo))?.teamLogo,ok:schedules.length===teams.length&&schedules.length>0,
+  // VPG hat beim eigenen Verein oft nur eine Flagge als Bild -> dort das echte Wappen aus ProLeague/RPL einsetzen.
+  const crest=schedules.find(s=>s.teamLogo&&s.source!=='VPG')?.teamLogo;
+  if(crest){const me=normalized(team);for(const m of matches)if(m.source==='VPG'){if(normalized(m.home)===me)m.homeLogo=crest;if(normalized(m.away)===me)m.awayLogo=crest;}}
+  return {team,sources,warnings,issues,signature,matches,teamLogo:crest||schedules.find(s=>s.teamLogo)?.teamLogo,ok:schedules.length===teams.length&&schedules.length>0,
     successSources:mode==='results'?schedules.filter(s=>s.resultsVerified!==false&&s.matches.length>0).map(s=>s.source):sources};
 }
 // Nachrichten mit Bild: [{content, files:[{name,buffer}]}]
