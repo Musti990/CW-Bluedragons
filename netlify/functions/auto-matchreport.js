@@ -53,7 +53,8 @@ exports.handler = async (event) => {
         if (!force && (await isPosted(store, club.clubId, matchId))) continue;
 
         fixtures ??= await svc.leagueFixtures();
-        const fixture = svc.matchFixture(fixtures, Number(match.timestamp) * 1000);
+        const opponent = Object.entries(match.clubs || {}).find(([id]) => id !== String(club.clubId))?.[1]?.details?.name || '';
+        const fixture = svc.matchFixture(fixtures, Number(match.timestamp) * 1000, opponent);
         if (!fixture) {
           results.push({ club: club.label, status: 'kein Ligaspiel (übersprungen)', matchId });
           continue;

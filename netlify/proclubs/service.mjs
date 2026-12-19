@@ -305,13 +305,17 @@ export async function leagueFixtures(teamName=config.dailyTeam){
 }
 // Passt ein EA-Spiel (Endzeit) zu einem Ligaspiel? Ein Spiel dauert etwa 20 Minuten,
 // daher muss das Ende 5 bis 50 Minuten nach dem angesetzten Anstoß liegen.
-export function matchFixture(fixtures,endMs){
+// Zweite Absicherung: gleicher Gegnername am selben Tag (falls die Uhrzeit verschoben wurde).
+export function matchFixture(fixtures,endMs,opponent='',teamName=config.dailyTeam){
   let best=null;
   for(const f of fixtures){
     const diff=endMs-berlinEpoch(f.date,f.time);
     if(diff>=5*60000&&diff<=50*60000&&(!best||diff<best.diff))best={diff,fixture:f};
   }
-  return best?.fixture||null;
+  if(best)return best.fixture;
+  const opp=normalized(opponent),me=normalized(teamName),day=berlinParts(new Date(endMs)).date;
+  if(opp.length<3)return null;
+  return fixtures.find(f=>f.date===day&&[f.home,f.away].some(n=>{const x=normalized(n);return x!==me&&x.length>=3&&(x===opp||x.includes(opp)||opp.includes(x));}))||null;
 }
 export function fixtureLabel(f){
   const name=f.source==='VPG'?(f.league&&f.league!=='VPG'?f.league:'VPG'):f.source==='RPL'?(f.league||'RPL'):'ProLeague';
